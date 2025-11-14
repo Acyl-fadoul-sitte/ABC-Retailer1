@@ -1,0 +1,199 @@
+﻿@using ABCRetailers.Models
+@model IEnumerable<ABCRetailers.Models.Order>
+
+@{
+    ViewData["Title"] = "Orders";
+    bool isCustomer = User.IsInRole("Customer");
+    bool isAdmin = User.IsInRole("Admin");
+}
+
+<div class="container py-4">
+
+    <!-- Page Header -->
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h2 class="fw-bold">Orders</h2>
+
+        @if (isCustomer)
+        {
+            <a asp-action="Create" class="btn btn-primary">
+                <i class="bi bi-plus-circle"></i> Create Order
+            </a>
+        }
+    </div>
+
+    @if (Model != null && Model.Any())
+    {
+        <div class="card shadow-sm">
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-hover table-striped align-middle mb-0">
+                        <thead class="table-dark text-center">
+                            <tr>
+                                <th>Order ID</th>
+                                <th>Customer</th>
+                                <th>Product</th>
+                                <th>Order Date</th>
+                                <th>Qty</th>
+                                <th>Total</th>
+                                <th>Status</th>
+                                <th style="width: 160px;">Actions</th>
+                            </tr>
+                        </thead>
+
+                        <tbody class="text-center">
+                            @foreach (var order in Model.OrderByDescending(o => o.OrderDateUtc))
+                            {
+                                <tr>
+                                    <td>@(order.Id?.Length > 8 ? order.Id[..8] + "…" : order.Id)</td>
+                                    <td>@order.CustomerId</td>
+                                    <td>@(string.IsNullOrWhiteSpace(order.ProductName) ? order.ProductId : order.ProductName)</td>
+                                    <td>@FormatLocal(order.OrderDateUtc)</td>
+                                    <td>@order.Quantity</td>
+                                    <td>@order.TotalAmount.ToString("C")</td>
+                                    <td>
+                                        <span class="badge
+                                                    @(order.Status == OrderStatus.Completed ? "bg-success" :
+                                                                                            order.Status == OrderStatus.Processing ? "bg-warning text-dark" :
+                                                                                            order.Status == OrderStatus.Cancelled ? "bg-danger" :
+                                                                                            "bg-secondary")">
+                                    @order.Status
+                                </span>
+                            </td>
+
+                                    <td>
+                                        <div class="d-flex justify-content-center gap-2">
+
+                                            <a asp-action="Details" asp-route-id="@order.Id"
+                                               class="btn btn-sm btn-outline-secondary">
+                                                Details
+                                            </a>
+
+                                    @if (isAdmin)
+                                            {
+                                                <a asp-action="Edit" asp-route-id="@order.Id"
+                                                   class="btn btn-sm btn-outline-primary">
+                                                    Edit
+                                                </a>
+
+                                                @if (order.Status is not OrderStatus.Completed and not OrderStatus.Cancelled)
+                                                {
+                                                    <div class="dropdown">
+                                                        <button class="btn btn-sm btn-outline-warning dropdown-toggle"
+                                                                data-bs-toggle="dropdown">
+                                                            Status
+                                                        </button>
+
+                                                        <ul class="dropdown-menu">
+                                                            @if (order.Status == OrderStatus.Submitted)
+                                                            {
+                                                                <li><a class="dropdown-item" href="#" onclick="updateOrderStatus('@order.Id','Processing')">Mark Processing</a></li>
+                                                            }
+                                                            @if (order.Status == OrderStatus.Processing)
+                                                            {
+                                                                <li><a class="dropdown-item" href="#" onclick="updateOrderStatus('@order.Id','Completed')">Mark Completed</a></li>
+                                                            }
+                                                            <li><a class="dropdown-item text-danger" href="#" onclick="updateOrderStatus('@order.Id','Cancelled')">Cancel Order</a></li>
+                                                        </ul>
+                                                    </div>
+                                                }
+
+                                                <button class="btn btn-sm btn-outline-danger"
+                                                        onclick="confirmDelete('@order.Id','@order.Id')">
+                                                    Delete
+                                                </button>
+                                            }
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+
+                    </table>
+                </div>
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="alert alert-info text-center mt-4">
+            No orders found.
+            @if (isCustomer)
+            {
+                <a asp-action="Create" class="alert-link">Create your first order</a>
+            }
+        </div>
+    }
+
+</div>
+
+<!-- Delete Modal -->
+<div class="modal fade" id="deleteModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content shadow">
+
+            <div class="modal-header bg-danger text-white">
+                <h5 class="modal-title fw-bold">Confirm Delete</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+
+            <div class="modal-body">
+                Are you sure you want to delete order <strong id="orderId"></strong>?
+            </div>
+
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+
+                <form id="deleteForm" method="post">
+                    @Html.AntiForgeryToken()
+                    <button type="submit" class="btn btn-danger">Delete</button>
+                </form>
+            </div>
+
+        </div>
+    </div>
+</div>
+
+<!-- Hidden AntiForgery Token -->
+<form id="__af" method="post" style="display:none">
+    @Html.AntiForgeryToken()
+</form>
+
+@section Scripts {
+    <script>
+        function confirmDelete(orderIdFull, orderIdDisplay) {
+            const shortId = orderIdDisplay.length > 8 ? orderIdDisplay.substring(0, 8) + '…' : orderIdDisplay;
+            document.getElementById('orderId').textContent = shortId;
+
+            document.getElementById('deleteForm').action =
+                '@Url.Action("Delete", "Order")/' + encodeURIComponent(orderIdFull);
+
+            new bootstrap.Modal(document.getElementById('deleteModal')).show();
+        }
+
+        function updateOrderStatus(orderId, newStatus) {
+            if (!confirm(`Change status to "${newStatus}"?`)) return;
+
+            const token = document.querySelector('#__af input[name="__RequestVerificationToken"]').value;
+
+            fetch('@Url.Action("UpdateOrderStatus", "Order")', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: new URLSearchParams({
+                    id: orderId,
+                    newStatus,
+                    __RequestVerificationToken: token
+                })
+            })
+                .then(r => r.json())
+                .then(data => {
+                    if (data.success) location.reload();
+                    else alert(data.message || "Error updating status.");
+                });
+        }
+    </script>
+}
+
+@functions {
+    string FormatLocal(DateTimeOffset? dto)
+        => dto.HasValue ? dto.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm") : "-";
+}
